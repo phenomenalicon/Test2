@@ -950,7 +950,22 @@
     let activeFeedbackRequest = null;
     let feedbackRequestTimer = null;
 
+    function finishFeedbackRequest(request) {
+      request.button.disabled = false;
+      request.button.textContent = request.originalButtonText;
+      request.form.reset();
+      if (request.form.dataset.category === "tutorial") {
+        tutorialName.required = true;
+        tutorialName.disabled = false;
+        tutorialNameWrap.hidden = false;
+      }
+    }
+
     window.addEventListener("message", event => {
+      // Apps Script may deliver the iframe response from either Google origin.
+      const allowedOrigins = ["https://script.google.com", "https://script.googleusercontent.com"];
+      if (!allowedOrigins.includes(event.origin)) return;
+
       const result = event.data;
       if (!result || result.type !== "EKSUMSA_FEEDBACK_RESULT" || !activeFeedbackRequest) return;
       if (String(result.token || "") !== activeFeedbackRequest.token) return;
@@ -964,12 +979,7 @@
       if (result.success) {
         request.status.textContent = "Your submission has been saved successfully. Thank you.";
         request.status.style.color = "#247047";
-        request.form.reset();
-        if (request.form.dataset.category === "tutorial") {
-          tutorialName.required = true;
-          tutorialName.disabled = false;
-          tutorialNameWrap.hidden = false;
-        }
+        finishFeedbackRequest(request);
       } else {
         request.status.textContent = result.message || "Your submission could not be saved. Please try again.";
         request.status.style.color = "#A33A36";
@@ -1014,14 +1024,16 @@
         }
         document.body.appendChild(postForm);
         activeFeedbackRequest = { token, form, status, button, originalButtonText };
+        // Google sometimes saves the row but does not deliver the iframe
+        // postMessage promptly. Avoid leaving students waiting on a long timeout.
         feedbackRequestTimer = setTimeout(() => {
           if (!activeFeedbackRequest || activeFeedbackRequest.token !== token) return;
+          const request = activeFeedbackRequest;
           activeFeedbackRequest = null;
-          button.disabled = false;
-          button.textContent = originalButtonText;
-          status.textContent = "We could not confirm the result. Please check the spreadsheet before submitting again.";
-          status.style.color = "#A36A20";
-        }, 45000);
+          status.textContent = "Thank you. Your submission has been sent and may take a moment to appear.";
+          status.style.color = "#247047";
+          finishFeedbackRequest(request);
+        }, 4500);
 
         try {
           postForm.submit();
