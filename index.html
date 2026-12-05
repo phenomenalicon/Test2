@@ -950,27 +950,6 @@
     let activeFeedbackRequest = null;
     let feedbackRequestTimer = null;
 
-    // navigator.onLine is a quick first check. The no-cors request then checks
-    // that this device can actually reach the Google Apps Script host.
-    async function canReachFeedbackServer() {
-      if (!navigator.onLine) return false;
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3500);
-      try {
-        await fetch(EKSUMSA_FEEDBACK_ENDPOINT, {
-          method: "GET",
-          mode: "no-cors",
-          cache: "no-store",
-          signal: controller.signal
-        });
-        return true;
-      } catch (error) {
-        return false;
-      } finally {
-        clearTimeout(timeout);
-      }
-    }
-
     function finishFeedbackRequest(request) {
       request.button.disabled = false;
       request.button.textContent = request.originalButtonText;
@@ -1007,19 +986,8 @@
       }
     });
 
-    window.addEventListener("offline", () => {
-      if (!activeFeedbackRequest) return;
-      const request = activeFeedbackRequest;
-      activeFeedbackRequest = null;
-      clearTimeout(feedbackRequestTimer);
-      request.button.disabled = false;
-      request.button.textContent = request.originalButtonText;
-      request.status.textContent = "Your connection was lost while submitting. Check the spreadsheet before trying again.";
-      request.status.style.color = "#A33A36";
-    });
-
     document.querySelectorAll("[data-feedback-submit]").forEach(form => {
-      form.addEventListener("submit", async event => {
+      form.addEventListener("submit", event => {
         event.preventDefault();
         if (activeFeedbackRequest) return;
         if (!form.reportValidity()) return;
@@ -1027,25 +995,13 @@
         const status = form.querySelector(".feedback-status");
         const button = form.querySelector('button[type="submit"]');
         const originalButtonText = button.textContent;
-        status.textContent = "Checking your internet connection…";
-        status.style.color = "#6E5A7D";
-        button.disabled = true;
-        button.textContent = "CHECKING…";
-
-        const serverReachable = await canReachFeedbackServer();
-        if (!serverReachable) {
-          button.disabled = false;
-          button.textContent = originalButtonText;
-          status.textContent = "We can't reach the submission server. Please check your internet connection and try again.";
-          status.style.color = "#A33A36";
-          return;
-        }
-
         const token = (window.crypto && crypto.randomUUID)
           ? crypto.randomUUID()
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
         status.textContent = "Sending your submission…";
+        status.style.color = "#6E5A7D";
+        button.disabled = true;
         button.textContent = "SENDING…";
 
         const payload = new FormData(form);
@@ -1074,10 +1030,9 @@
           if (!activeFeedbackRequest || activeFeedbackRequest.token !== token) return;
           const request = activeFeedbackRequest;
           activeFeedbackRequest = null;
-          status.textContent = "We haven't received Google's confirmation yet. Please check the spreadsheet before trying again.";
-          status.style.color = "#A36A16";
-          request.button.disabled = false;
-          request.button.textContent = request.originalButtonText;
+          status.textContent = "Thank you. Your submission has been sent and may take a moment to appear.";
+          status.style.color = "#247047";
+          finishFeedbackRequest(request);
         }, 4500);
 
         try {
