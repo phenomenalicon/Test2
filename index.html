@@ -1361,28 +1361,54 @@
     const learningPage = document.getElementById("learningPage");
     const tutorialsPage = document.getElementById("tutorialsPage");
 
-    exploreButton.addEventListener("click", () => {
-      document.querySelector(".opening").classList.add("leaving");
-      setTimeout(() => {
-        document.body.classList.add("site-open");
-        window.scrollTo({top:0, behavior:"instant"});
-      }, 450);
-    });
+    // Keep the website's internal screens in the browser history so the
+    // Android/iPhone Back and Forward controls follow the visitor's journey.
+    const pageIds = { executives:"executivesPage", learning:"learningPage", tutorials:"tutorialsPage", feedback:"feedbackPage", semester100:"semester100Page", semester200:"semester200Page", classEximius:"classEximiusPage", classEchelon:"classEchelonPage", semester300:"semester300Page", classInvictus:"classInvictusPage" };
+    let currentNavigationState = { siteNavigation:true, view:"intro" };
+    try { history.replaceState(currentNavigationState, "", location.href); } catch (error) {}
 
-    function showHome() {
-      document.querySelectorAll(".subpage").forEach(page => page.classList.remove("active"));
-      homePage.style.display = "block";
-      document.querySelector(".home-footer").style.display = "block";
-      document.body.classList.remove("menu-open");
-      window.scrollTo({top:0, behavior:"smooth"});
+    function applyNavigationState(state, behavior="instant") {
+      if (!state || !state.siteNavigation) return;
+      currentNavigationState = state;
+      document.body.classList.toggle("site-open", state.view !== "intro");
+      document.body.classList.toggle("menu-open", state.overlay === "drawer");
+      if (state.view === "intro") {
+        document.querySelector(".opening").classList.remove("leaving");
+        document.querySelectorAll(".subpage").forEach(page => page.classList.remove("active"));
+        homePage.style.display = "block";
+        document.querySelector(".home-footer").style.display = "block";
+      } else if (state.view === "home") {
+        document.querySelectorAll(".subpage").forEach(page => page.classList.remove("active"));
+        homePage.style.display = "block";
+        document.querySelector(".home-footer").style.display = "block";
+      } else if (state.view === "page") {
+        homePage.style.display = "none";
+        document.querySelector(".home-footer").style.display = "none";
+        document.querySelectorAll(".subpage").forEach(page => page.classList.toggle("active", page.id === pageIds[state.which]));
+        if (state.which === "feedback") {
+          feedbackPanels.forEach(panel => panel.classList.toggle("active", state.feedbackMode === "form" && panel.id === `${state.feedbackWhich}FormPanel`));
+          feedbackCategories.style.display = state.feedbackMode === "form" ? "none" : "grid";
+        }
+      }
+      if (typeof window.syncTutorPhotoLightbox === "function") window.syncTutorPhotoLightbox(state);
+      window.scrollTo({top:0, behavior});
     }
 
+    function navigateTo(changes, behavior="instant") {
+      const next = {...currentNavigationState, ...changes, siteNavigation:true, overlay:null};
+      try { history.pushState(next, "", location.href); } catch (error) {}
+      applyNavigationState(next, behavior);
+    }
+
+    exploreButton.addEventListener("click", () => {
+      document.querySelector(".opening").classList.add("leaving");
+      setTimeout(() => navigateTo({view:"home"}), 450);
+    });
+
+    function showHome() { navigateTo({view:"home", which:null, feedbackMode:null, feedbackWhich:null}, "smooth"); }
+
     function showPage(which) {
-      homePage.style.display = "none";
-      document.querySelector(".home-footer").style.display = "none";
-      const pageIds = { executives:"executivesPage", learning:"learningPage", tutorials:"tutorialsPage", feedback:"feedbackPage", semester100:"semester100Page", semester200:"semester200Page", classEximius:"classEximiusPage", classEchelon:"classEchelonPage", semester300:"semester300Page", classInvictus:"classInvictusPage" };
-      document.querySelectorAll(".subpage").forEach(page => page.classList.toggle("active", page.id === pageIds[which]));
-      window.scrollTo({top:0, behavior:"instant"});
+      navigateTo({view:"page", which, feedbackMode:which === "feedback" ? "categories" : null, feedbackWhich:null});
     }
 
     document.querySelectorAll("[data-page]").forEach(card => {
@@ -1390,7 +1416,7 @@
     });
     document.querySelectorAll("[data-home]").forEach(button => button.addEventListener("click", showHome));
     document.getElementById("tutorialOption").addEventListener("click", () => showPage("tutorials"));
-    document.getElementById("feedbackOption").addEventListener("click", () => { showPage("feedback"); showFeedbackOptions(); });
+    document.getElementById("feedbackOption").addEventListener("click", () => showPage("feedback"));
     document.getElementById("level100Option").addEventListener("click", () => showPage("semester100"));
     document.getElementById("openClassEximius").addEventListener("click", () => showPage("classEximius"));
     document.getElementById("openClassEchelon").addEventListener("click", () => showPage("classEchelon"));
@@ -1415,14 +1441,10 @@
     const feedbackPanels = [...document.querySelectorAll(".feedback-form-panel")];
 
     function showFeedbackForm(which) {
-      feedbackCategories.style.display = "none";
-      feedbackPanels.forEach(panel => panel.classList.toggle("active", panel.id === `${which}FormPanel`));
-      window.scrollTo({top:0, behavior:"smooth"});
+      navigateTo({view:"page", which:"feedback", feedbackMode:"form", feedbackWhich:which}, "smooth");
     }
     function showFeedbackOptions() {
-      feedbackPanels.forEach(panel => panel.classList.remove("active"));
-      feedbackCategories.style.display = "grid";
-      window.scrollTo({top:0, behavior:"smooth"});
+      navigateTo({view:"page", which:"feedback", feedbackMode:"categories", feedbackWhich:null}, "smooth");
     }
     document.querySelectorAll("[data-feedback-form]").forEach(button => {
       button.addEventListener("click", () => showFeedbackForm(button.dataset.feedbackForm));
@@ -1551,10 +1573,23 @@
       });
     });
 
-    const toggle = () => document.body.classList.toggle("menu-open");
-    document.getElementById("menuToggle").addEventListener("click", toggle);
-    document.getElementById("drawerClose").addEventListener("click", toggle);
-    document.getElementById("drawerBackdrop").addEventListener("click", toggle);
+    function openDrawer() {
+      if (document.body.classList.contains("menu-open")) return;
+      const nextState = {...currentNavigationState, siteNavigation:true, overlay:"drawer"};
+      history.pushState(nextState, "", location.href);
+      applyNavigationState(nextState, "instant");
+    }
+    function closeDrawer() {
+      if (history.state && history.state.overlay === "drawer") history.back();
+      else document.body.classList.remove("menu-open");
+    }
+    document.getElementById("menuToggle").addEventListener("click", openDrawer);
+    document.getElementById("drawerClose").addEventListener("click", closeDrawer);
+    document.getElementById("drawerBackdrop").addEventListener("click", closeDrawer);
+
+    window.addEventListener("popstate", event => {
+      if (event.state && event.state.siteNavigation) applyNavigationState(event.state, "instant");
+    });
   </script>
 
 
@@ -1577,24 +1612,42 @@
     document.body.style.overflow = "";
     if (previousFocus) previousFocus.focus();
   }
+  function openLightbox(src, alt) {
+    largeImage.src = src;
+    largeImage.alt = alt || "Enlarged photograph";
+    lightbox.classList.add("is-open");
+    lightbox.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+    closeButton.focus();
+  }
+  window.syncTutorPhotoLightbox = function (state) {
+    if (state && state.overlay === "photo" && state.photoSrc) {
+      if (!lightbox.classList.contains("is-open") || largeImage.src !== state.photoSrc) openLightbox(state.photoSrc, state.photoAlt);
+    } else if (lightbox.classList.contains("is-open")) closeLightbox();
+  };
   document.addEventListener("click", function (event) {
     const trigger = event.target.closest(".tutor-photo-view");
     if (trigger) {
       const image = trigger.querySelector(".tutor-photo");
       if (!image) return;
       previousFocus = trigger;
-      largeImage.src = image.currentSrc || image.src;
-      largeImage.alt = image.alt || "Enlarged tutor photograph";
-      lightbox.classList.add("is-open");
-      lightbox.setAttribute("aria-hidden", "false");
-      document.body.style.overflow = "hidden";
-      closeButton.focus();
+      const src = image.currentSrc || image.src;
+      const alt = image.alt || "Enlarged photograph";
+      const nextState = {...(history.state || {}), siteNavigation:true, overlay:"photo", photoSrc:src, photoAlt:alt};
+      history.pushState(nextState, "", location.href);
+      openLightbox(src, alt);
       return;
     }
-    if (event.target === lightbox || event.target === closeButton) closeLightbox();
+    if (event.target === lightbox || event.target === closeButton) {
+      if (history.state && history.state.overlay === "photo") history.back();
+      else closeLightbox();
+    }
   });
   document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && lightbox.classList.contains("is-open")) closeLightbox();
+    if (event.key === "Escape" && lightbox.classList.contains("is-open")) {
+      if (history.state && history.state.overlay === "photo") history.back();
+      else closeLightbox();
+    }
   });
   lightbox.dataset.ready = "true";
 })();
